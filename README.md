@@ -1,204 +1,156 @@
+# homek8s
 
+The Kubernetes cluster that runs my self-hosted apps. Four Ubuntu nodes running k3s, built by
+Ansible, deployed with GitOps through Argo CD, with real TLS from Let's Encrypt and secrets pulled
+from Infisical, so no secret values live in git. Nothing on it is reachable from the internet
+except through outbound Cloudflare Tunnels.
 
-1. set ips statically in dhcp (i use unifi so its a fixed ip)
-2. set the host names of the machines
+What runs on it today:
 
-```
-sudo hostnamectl set-hostname <new-hostname> && sudo nvim /etc/hosts
-```
-Make sure you have neovim installed and you replace the `127.0.0.1` name that is not `localhost`
-devices
+| App | What it is | Reached at |
+|---|---|---|
+| [wishly](https://github.com/gavinfancher/wishly) | yearly email reminders. API, 3 replicas, one per worker | wishly.dev (Cloudflare Tunnel) |
+| [easydocs](https://github.com/gavinfancher/easydocs) | self-hosted markdown docs with a web editor | easydocs.gavinf.com (Cloudflare Tunnel) |
+| [homecloud](https://github.com/gavinfancher/homecloud) | web page that creates VMs on my Proxmox host | homecloud.gavinf.com (Cloudflare Tunnel) |
+| hello | test app this repo uses to prove out each new piece | hello.k8s.ad.gavinf.com (LAN / Tailscale) |
+| Argo CD, Grafana | operations | argocd. / grafana.k8s.ad.gavinf.com (LAN / Tailscale) |
 
-- `k8s-cp` = `10.0.4.20`
-- `k8s-w1` = `10.0.4.21`
-- `k8s-w2` = `10.0.4.22`
-- `k8s-w3` = `10.0.4.23`
-
-```
-sudo nvim /etc/fstab
-```
-
-comment out the swap line
-(the vm does not have swap enabled)
-
-
-
-
-## cp k3s install
+## How it fits together
 
 ```
-sudo mkdir -p /etc/rancher/k3s
-sudo nvim /etc/rancher/k3s/config.yaml
-```
-then use the config yaml from cp/ 
-
-then run the following
-```
-curl -sfL https://get.k3s.io -o k3s-install.sh
-sudo sh k3s-install.sh
-```
-
-this installs it as the control plane node
-
-
-```
-systemctl status k3s
-sudo k3s kubectl get nodes -o wide
-sudo k3s kubectl describe node k8s-cp | grep Taints
-sudo k3s kubectl get pods -A
-```
-gives us some good info and makes sure it is running
-
-
-get the token for isntalling and linking the agents to the control plane
-```
-sudo cat /var/lib/rancher/k3s/server/node-token
+                      ┌──────────── GitHub ─────────────┐
+                      │ app repos ──Actions──► GHCR      │
+                      │ deploy/ manifests (image tag     │
+                      │ bumped by CI on every build)     │
+                      └──────────────┬───────────────────┘
+                                     │ Argo CD polls, applies, prunes, reverts hand edits
+                                     ▼
+ ┌─────────────────────────── k3s cluster (10.0.4.0/24) ───────────────────────────┐
+ │  k8s-cp  10.0.4.20   control plane, tainted: runs no app pods                   │
+ │  k8s-w1/w2/w3  .21-.23   6 CPU / 32 GB each, all app pods                       │
+ │                                                                                 │
+ │  Argo CD ─────────────► wishly · easydocs · homecloud · hello                   │
+ │  Traefik (2 replicas, one per node) ── *.k8s.ad.gavinf.com, wildcard TLS        │
+ │  cert-manager ── DNS-01 via Cloudflare API ──► Let's Encrypt                    │
+ │  Infisical operator ── outbound HTTPS ──► Infisical Cloud ──► k8s Secrets       │
+ │  cloudflared (per public app) ── outbound only ──► Cloudflare ──► the internet  │
+ │  kube-prometheus-stack ── Prometheus, Alertmanager, Grafana                     │
+ └─────────────────────────────────────────────────────────────────────────────────┘
+        ▲ kubectl over Tailscale                ▲ *.k8s.ad.gavinf.com → 10.0.4.20
+        │ (cp's Tailscale IP is in the cert)    │ wildcard A record on the AD DNS server (DC01)
 ```
 
+Design choices, and why:
 
-on each of the worker nodes
-```
-sudo mkdir -p /etc/rancher/k3s
-sudo nvim /etc/rancher/k3s/config.yaml
-```
-get the data from the wn/ config file and fill in the appropriate info
+- **k3s, not kubeadm.** One binary, comes with Traefik and a Helm controller, and runs well on
+  small machines. The control plane VM has 1 vCPU and 4 GB.
+- **The control plane is tainted `CriticalAddonsOnly`**, so a busy app can't starve the API server.
+- **GitOps with Argo CD.** Every app's manifests live in its own repo under `deploy/`. CI builds
+  the image, pushes it to GHCR, and commits the new tag. Argo notices and rolls it out. A
+  `kubectl edit` by hand gets reverted (`selfHeal`), so git is always what's running.
+- **No inbound ports.** Public apps use a Cloudflare Tunnel: `cloudflared` pods connect *out* to
+  Cloudflare, so my home router forwards nothing. Internal tools are only on the LAN and Tailscale.
+- **TLS via DNS-01.** Let's Encrypt can't reach a private cluster over HTTP, so cert-manager
+  proves ownership with a TXT record in Cloudflare. One wildcard cert covers every internal app.
+  Details: [docs/tls.md](docs/tls.md).
+- **Secrets in Infisical Cloud, not in git or in the cluster.** If the cluster ran its own secret
+  store, a rebuild would depend on an app inside the cluster being up. Details: [docs/secrets.md](docs/secrets.md).
 
-```
-curl -sfL https://get.k3s.io -o k3s-install.sh
-sudo INSTALL_K3S_EXEC=agent sh k3s-install.sh
-```
-
-
-check on the cp that all the installed nodes are being detected
-```
-sudo k3s kubectl get nodes
-```
-
-on mac run the following ot get gp node connect info
-```
-mkdir -p ~/.kube
-ssh ubuntu@k8s-cp 'sudo cat /etc/rancher/k3s/k3s.yaml' > ~/.kube/config
-chmod 600 ~/.kube/config
-nvim ~/.kube/config
-```
-
-replace `127.0.0.1` with the tailscale ip so we can reach it remotely
-
-
-
-rename from default to `homek8s`
-```
-kubectl config rename-context default homek8s
-```
-
-
-
-now to do some testing
+## Repo layout
 
 ```
-kubectl create namespace nginxtest
-kubectl config set-context --current --namespace=nginxtest
+init/ansible/         playbook.yml: bare Ubuntu nodes → working cluster + local kubeconfig
+                      os-upgrade.yml, tailscale-upgrade.yml: patching across the homelab
+init/cp, init/wn/     the k3s configs the playbook templates, as plain files for reference
+infra/                cluster add-ons, applied by hand (not managed by Argo yet)
+  cert-manager/         HelmChart + Let's Encrypt staging/prod ClusterIssuers
+  traefik/              2 replicas, HTTP→HTTPS redirect, wildcard Certificate + default TLSStore
+  infisical/            secrets operator HelmChart
+  argocd/               Argo's ingress, one Application per app in this repo, and Entra ID
+                        login (oidc-secret.yaml + patches/, see docs/argocd-sso.md)
+apps/hello/           test app: Dockerfile, site, k8s manifests (kustomize)
+.github/workflows/    builds hello's image and bumps its tag for Argo
+docs/                 tls.md, secrets.md, argocd.md, manual-install.md (the by-hand version)
 ```
 
+## Rebuild from scratch
 
-this creates three containers of the nginx image
-```
-kubectl create deployment hello --image=nginx:1.29-alpine --replicas=3
-```
+The order matters: each step needs the one before it. Steps marked **(manual)** aren't in git yet;
+see [Known gaps](#known-gaps).
 
-```
-avin@mac ~ % kubectl get deploy,rs,pods -o wide
-NAME                    READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES              SELECTOR
-deployment.apps/hello   3/3     3            3           8s    nginx        nginx:1.29-alpine   app=hello
+1. **Nodes.** Four Ubuntu machines with fixed IPs (DHCP reservations) matching
+   `init/ansible/inventory.ini`. Run [pixie](https://github.com/gavinfancher/pixie)'s playbook first:
+   it sets hostnames and joins every node to Tailscale, which the control plane's cert needs.
+2. **Cluster.**
+   ```sh
+   cd init/ansible && ansible-playbook playbook.yml
+   kubectl get nodes          # 4 Ready
+   ```
+   This turns swap off, installs k3s on the control plane, joins the workers with its token, and
+   writes `~/.kube/config` pointing at the control plane's Tailscale IP (the old one is backed up).
+3. **DNS.** On DC01: `Add-DnsServerResourceRecordA -ZoneName ad.gavinf.com -Name "*.k8s" -IPv4Address 10.0.4.20`
+4. **TLS.** cert-manager, the Cloudflare token secret, and the wildcard cert. Follow
+   [docs/tls.md](docs/tls.md) steps 1–6 (staging first, then prod, then the redirect).
+5. **Secrets.** `kubectl apply -f infra/infisical/helmchart.yaml`, then create the operator's
+   login secret by hand ([docs/secrets.md](docs/secrets.md), step 3).
+6. **Argo CD (manual).** Install v3.5.5 from the upstream manifest into `argocd`, then follow
+   [docs/argocd.md](docs/argocd.md) and `kubectl apply -f infra/argocd/`.
+7. **Monitoring (manual).** `helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version 92.13.1 -n monitoring --create-namespace`
+8. **Apps.** `kubectl apply -f deploy/argocd/<app>.yaml` from each app repo. Argo does the rest.
+   Each app's README lists its own one-time setup (Infisical folder, tunnel token).
 
-NAME                             DESIRED   CURRENT   READY   AGE   CONTAINERS   IMAGES              SELECTOR
-replicaset.apps/hello-54c79594   3         3         3       8s    nginx        nginx:1.29-alpine   app=hello,pod-template-hash=54c79594
+What can't come from git: the Cloudflare API token, the Infisical machine identity, and each
+app's tunnel token. All of them are in my password manager, and each is a single `kubectl create secret`.
 
-NAME                       READY   STATUS    RESTARTS   AGE   IP          NODE     NOMINATED NODE   READINESS GATES
-pod/hello-54c79594-5stpc   1/1     Running   0          8s    10.42.1.5   k8s-w1   <none>           <none>
-pod/hello-54c79594-bp52r   1/1     Running   0          8s    10.42.1.6   k8s-w1   <none>           <none>
-pod/hello-54c79594-jdrn5   1/1     Running   0          8s    10.42.2.4   k8s-w2   <none>           <none>
-gavin@mac ~ % kubectl get deploy,rs,pods -o wide
-NAME                    READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES              SELECTOR
-deployment.apps/hello   3/3     3            3           15s   nginx        nginx:1.29-alpine   app=hello
+## Day-2 operations
 
-NAME                             DESIRED   CURRENT   READY   AGE   CONTAINERS   IMAGES              SELECTOR
-replicaset.apps/hello-54c79594   3         3         3       15s   nginx        nginx:1.29-alpine   app=hello,pod-template-hash=54c79594
+| Task | How |
+|---|---|
+| Patch every Linux box (not the Proxmox host) | `ansible-playbook -i tailscale.ini os-upgrade.yml`, reboots one at a time |
+| Upgrade Tailscale everywhere | `ansible-playbook -i tailscale.ini tailscale-upgrade.yml` |
+| Deploy an app change | push to the app repo's `main`. CI builds, bumps the tag, Argo syncs |
+| Roll back a deploy | `git revert` the CI's tag-bump commit. Argo rolls back to the old image |
+| Add a secret to an app | add it in Infisical **prod**. The operator syncs and restarts pods within ~60s |
+| Check cert expiry | `kubectl get certificate -n kube-system`. cert-manager renews 30 days before |
+| Drain a worker | `kubectl drain k8s-w2 --ignore-daemonsets --delete-emptydir-data`. Wishly's pods spread to the other two |
+| What's out of sync | `kubectl -n argocd get applications`, or the Argo UI |
 
-NAME                       READY   STATUS    RESTARTS   AGE   IP          NODE     NOMINATED NODE   READINESS GATES
-pod/hello-54c79594-5stpc   1/1     Running   0          15s   10.42.1.5   k8s-w1   <none>           <none>
-pod/hello-54c79594-bp52r   1/1     Running   0          15s   10.42.1.6   k8s-w1   <none>           <none>
-pod/hello-54c79594-jdrn5   1/1     Running   0          15s   10.42.2.4   k8s-w2   <none>           <none>
-gavin@mac ~ % kubectl delete pod hello-54c79594-jdrn5
-pod "hello-54c79594-jdrn5" deleted from nginxtest namespace
-gavin@mac ~ % kubectl delete pod hello-54c79594-jdrn5
-Error from server (NotFound): pods "hello-54c79594-jdrn5" not found
-gavin@mac ~ % kubectl get deploy,rs,pods -o wide
-NAME                    READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES              SELECTOR
-deployment.apps/hello   3/3     3            3           46s   nginx        nginx:1.29-alpine   app=hello
+## What broke and how I fixed it
 
-NAME                             DESIRED   CURRENT   READY   AGE   CONTAINERS   IMAGES              SELECTOR
-replicaset.apps/hello-54c79594   3         3         3       46s   nginx        nginx:1.29-alpine   app=hello,pod-template-hash=54c79594
+**cert-manager hung forever on the first certificate.** Before asking Let's Encrypt to check,
+cert-manager verifies the TXT record itself, using the cluster's DNS. That goes to DC01, which is
+authoritative for `ad.gavinf.com` internally and so never sees the public Cloudflare record: split
+DNS. Fixed by pointing cert-manager's self-check at public resolvers
+(`--dns01-recursive-nameservers-only --dns01-recursive-nameservers=1.1.1.1:53,8.8.8.8:53`).
 
-NAME                       READY   STATUS    RESTARTS   AGE   IP          NODE     NOMINATED NODE   READINESS GATES
-pod/hello-54c79594-4mjrl   1/1     Running   0          4s    10.42.2.5   k8s-w2   <none>           <none>
-pod/hello-54c79594-5stpc   1/1     Running   0          46s   10.42.1.5   k8s-w1   <none>           <none>
-pod/hello-54c79594-bp52r   1/1     Running   0          46s   10.42.1.6   k8s-w1   <none>           <none>
-gavin@mac ~ % kubectl expose deployment hello --port=80
-service/hello exposed
-gavin@mac ~ % kubectl port-forward svc/hello 8080:80
-Forwarding from 127.0.0.1:8080 -> 80
-Forwarding from [::1]:8080 -> 80
-Handling connection for 8080
-```
+**Infisical sync returned 404 for a folder that clearly existed.** I'd created it in the `dev`
+environment, and the cluster only reads `prod`. Now the docs say to check the environment first, and
+the troubleshooting table in [docs/secrets.md](docs/secrets.md) maps each error to its cause.
 
-then going to 
-```
-kubectl patch svc hello -p '{"spec":{"type":"NodePort"}}'
-service/hello patched
-gavin@mac ~ % kubectl get svc hello
-NAME    TYPE       CLUSTER-IP     EXTERNAL-IP   PORT(S)        AGE
-hello   NodePort   10.43.111.38   <none>        80:31361/TCP   2m4s
-```
+**New pods stuck in `CreateContainerConfigError`.** I'd pushed a Deployment that referenced a
+Secret before the operator had created it. Old pods kept serving, so nothing went down, but the
+rollout stalled. The fix is ordering: apply the `InfisicalSecret` and confirm it synced, *then* push
+the Deployment change.
 
-any of the ips in the cluster and using the port bound to 80 will show the traffic!
+**The patch playbook would have rebooted the whole cluster at once.** `os-upgrade.yml` had no
+`serial`, so Ansible's default of 5 parallel hosts would reboot the control plane and every worker
+together. Added `serial: 1`, so each machine is back before the next one starts.
 
+## Known gaps
 
-but isntead of doing it that way, lets do it decalrativly
+What I'd want fixed before calling this production. These are listed in order.
 
-```
-kubectl apply -f apps/hello/hello.yaml
-```
-
-look at apps/hello directory for the yaml!
-
-
-
-now to add dns
-
-dns is served by active directory on `dc01.ad.gavinf.com` (`10.0.4.200`), and tailscale
-has a split dns entry sending `ad.gavinf.com` to it. apps live under `*.k8s.ad.gavinf.com`.
-
-on the domain controller, add a wildcard pointing at the control plane. servicelb runs on every
-node (including the cp, despite the taint) and forwards to the traefik pods on the workers:
-```
-Add-DnsServerResourceRecordA -ZoneName "ad.gavinf.com" -Name "*.k8s" -IPv4Address 10.0.4.20
-```
-the dc and the cp share the same pve host, so pointing at the cp adds no new failure point. the
-tradeoff: rebooting just the cp vm takes ingress down even though the workers are still serving.
-
-then deploy the traefik version of the app and check it
-```
-kubectl apply -f infra/traefik/helmchartconfig.yaml
-kubectl apply -f apps/hello/hello-with-traefik.yaml
-dig +short hello.k8s.ad.gavinf.com
-curl http://hello.k8s.ad.gavinf.com
-```
-
-
-
-updates to pull from container on ghcr, built with gh actions 
-```
-kubectl appy -f apps/hello-with-traefik.yaml
-kubectl rollout restart deploy/hello -n nginxtest
-```
+- **Alerts don't reach me.** Prometheus and Alertmanager are running, but nothing routes alerts to
+  a phone or inbox. In Nov 2026 a side project (`hearts`) crash-looped for 11 days, 2,400+
+  restarts, before I happened to notice.
+  Next: route Alertmanager to email/ntfy, starting with `KubePodCrashLooping` and `TargetDown`.
+- **Not everything is in git.** Argo CD itself and kube-prometheus-stack were installed by hand, and
+  `infra/` is applied with `kubectl`, not by Argo. Next: an app-of-apps root Application that owns
+  `infra/`, so step 4 onwards of the rebuild becomes one `kubectl apply`.
+- **No datastore backup.** k3s keeps cluster state in SQLite on the control plane. Everything
+  deployed comes back from git, but persistent volumes (`local-path`, on one node's disk) have no
+  backup. Next: a nightly k3s snapshot and PV backup to object storage, plus a tested restore.
+- **One control plane, and ingress points at it.** The `*.k8s` DNS record is the control plane's
+  IP. Rebooting it takes internal sites down, though public apps on tunnels keep working. Next: a
+  floating VIP (kube-vip) for ingress.
+- **Secrets aren't encrypted at rest** in the k3s datastore. Next: turn on `secrets-encryption`.

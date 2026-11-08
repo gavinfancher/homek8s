@@ -1,0 +1,12 @@
+# merge-patch for argocd-rbac-cm:
+#   kubectl -n argocd patch cm argocd-rbac-cm --type merge --patch-file infra/argocd/patches/argocd-rbac-cm.yaml
+# group names are AD sAMAccountNames (homelab -> groups OU on DC01), synced to Entra by
+# Entra Connect and sent in the token's groups claim. anyone else in the tenant can log in
+# but gets no permissions (policy.default is empty). the local admin account still works
+# as a break-glass login.
+data:
+  policy.default: ""
+  scopes: "[groups, email]"
+  policy.csv: |
+    g, argocd-admins, role:admin
+    g, argocd-viewers, role:readonly

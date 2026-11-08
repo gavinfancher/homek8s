@@ -1,0 +1,20 @@
+# merge-patch for the upstream argocd-cm (it already holds upstream defaults, so patch,
+# don't apply a whole ConfigMap):
+#   kubectl -n argocd patch cm argocd-cm --type merge --patch-file infra/argocd/patches/argocd-cm-oidc.yaml
+# login through Microsoft Entra ID (tenant "Default Directory"), app registration
+# "Argo CD (homek8s)". tenant and client IDs aren't secrets; the client secret comes from
+# Secret argocd-entra-oidc (infisical prod:/argocd).
+data:
+  url: https://argocd.k8s.ad.gavinf.com
+  oidc.config: |
+    name: Entra ID
+    issuer: https://login.microsoftonline.com/14c65079-c84e-46c8-9b91-428e39e09c43/v2.0
+    clientID: REPLACE_WITH_APPLICATION_CLIENT_ID
+    clientSecret: $argocd-entra-oidc:CLIENT_SECRET
+    requestedIDTokenClaims:
+      groups:
+        essential: true
+    requestedScopes:
+      - openid
+      - profile
+      - email
