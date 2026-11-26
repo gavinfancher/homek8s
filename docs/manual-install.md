@@ -1,5 +1,8 @@
 # Installing k3s by hand
 
+> **hello was retired on 2026-11-25.** It was the test app this repo used to prove out each piece; its manifests,
+> image workflow and Argo app are deleted. This walkthrough is kept as a record of how that piece was set up.
+
 How I first built the cluster, step by step, before automating it. The Ansible playbook in
 `init/ansible/` now does all of this; see the [README](../README.md#rebuild-from-scratch). This is
 kept because it shows what the playbook is actually doing.

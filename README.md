@@ -12,7 +12,6 @@ What runs on it today:
 | [wishly](https://github.com/gavinfancher/wishly) | yearly email reminders. API, 3 replicas, one per worker | wishly.dev (Cloudflare Tunnel) |
 | [easydocs](https://github.com/gavinfancher/easydocs) | self-hosted markdown docs with a web editor | easydocs.gavinf.com (Cloudflare Tunnel) |
 | [homecloud](https://github.com/gavinfancher/homecloud) | web page that creates VMs on my Proxmox host | homecloud.gavinf.com (Cloudflare Tunnel) |
-| hello | test app this repo uses to prove out each new piece | hello.k8s.ad.gavinf.com (LAN / Tailscale) |
 | Argo CD, Grafana | operations | argocd. / grafana.k8s.ad.gavinf.com (LAN / Tailscale) |
 
 ## How it fits together
@@ -29,7 +28,7 @@ What runs on it today:
  │  k8s-cp  10.0.4.20   control plane, tainted: runs no app pods                   │
  │  k8s-w1/w2/w3  .21-.23   6 CPU / 32 GB each, all app pods                       │
  │                                                                                 │
- │  Argo CD ─────────────► wishly · easydocs · homecloud · hello                   │
+ │  Argo CD ─────────────► wishly · easydocs · homecloud · nextup                  │
  │  Traefik (2 replicas, one per node) ── *.k8s.ad.gavinf.com, wildcard TLS        │
  │  cert-manager ── DNS-01 via Cloudflare API ──► Let's Encrypt                    │
  │  Infisical operator ── outbound HTTPS ──► Infisical Cloud ──► k8s Secrets       │
@@ -68,8 +67,6 @@ infra/                cluster add-ons, applied by hand (not managed by Argo yet)
   infisical/            secrets operator HelmChart
   argocd/               Argo's ingress, one Application per app in this repo, and Entra ID
                         login (oidc-secret.yaml + patches/, see docs/argocd-sso.md)
-apps/hello/           test app: Dockerfile, site, k8s manifests (kustomize)
-.github/workflows/    builds hello's image and bumps its tag for Argo
 docs/                 tls.md, secrets.md, argocd.md, manual-install.md (the by-hand version)
 ```
 

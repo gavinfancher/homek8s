@@ -1,5 +1,8 @@
 ## https for *.k8s.ad.gavinf.com with cloudflare + let's encrypt
 
+> **hello was retired on 2026-11-25.** It was the test app this repo used to prove out each piece; its manifests,
+> image workflow and Argo app are deleted. This walkthrough is kept as a record of how that piece was set up.
+
 every app under `*.k8s.ad.gavinf.com` gets a real, browser-trusted cert, and http redirects to https.
 one wildcard cert covers everything, so new apps just need an ingress, no tls config.
 

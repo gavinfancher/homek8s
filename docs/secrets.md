@@ -1,5 +1,8 @@
 ## secrets from infisical into the cluster
 
+> **hello was retired on 2026-11-25.** It was the test app this repo used to prove out each piece; its manifests,
+> image workflow and Argo app are deleted. This walkthrough is kept as a record of how that piece was set up.
+
 app secrets live in infisical cloud, not in git. the infisical secrets operator copies them into normal
 k8s Secrets, and pods read those with `secretKeyRef` / `envFrom` like any other Secret. when a value
 changes in infisical, the operator updates the Secret and restarts the pods that use it. no commit needed.
