@@ -164,7 +164,7 @@ look at `apps/hello/k8s/` for the yaml.
 now to add dns
 
 dns is served by active directory on `dc01.ad.gavinf.com` (`10.0.4.200`), and tailscale
-has a split dns entry sending `ad.gavinf.com` to it. apps live under `*.k8s.ad.gavinf.com`.
+has a split dns entry sending `ad.gavinf.com` to it. apps lived under `*.k8s.ad.gavinf.com` (since 2026-11-25: `*.ui.gavinf.com` through caddy, see [tls.md](tls.md)).
 
 on the domain controller, add a wildcard pointing at the control plane. servicelb runs on every
 node (including the cp, despite the taint) and forwards to the traefik pods on the workers:

@@ -12,7 +12,9 @@ What runs on it today:
 | [wishly](https://github.com/gavinfancher/wishly) | yearly email reminders. API, 3 replicas, one per worker | wishly.dev (Cloudflare Tunnel) |
 | [easydocs](https://github.com/gavinfancher/easydocs) | self-hosted markdown docs with a web editor | easydocs.gavinf.com (Cloudflare Tunnel) |
 | [homecloud](https://github.com/gavinfancher/homecloud) | web page that creates VMs on my Proxmox host | homecloud.gavinf.com (Cloudflare Tunnel) |
-| Argo CD, Grafana | operations | argocd. / grafana.k8s.ad.gavinf.com (LAN / Tailscale) |
+| [nextup](https://github.com/gavinfancher/nextup) | job-application tracker with a LaTeX editor | nextup.ui.gavinf.com (LAN / Tailscale) |
+| [speedtest](https://github.com/gavinfancher/homelab/tree/main/speedtest) | browser speed test to the homelab (applied by hand, not Argo) | speed.ui.gavinf.com (LAN / Tailscale) |
+| Argo CD, Grafana | operations | argocd. / grafana.ui.gavinf.com (LAN / Tailscale) |
 
 ## How it fits together
 
@@ -26,17 +28,17 @@ What runs on it today:
                                      ▼
  ┌─────────────────────────── k3s cluster (10.0.4.0/24) ───────────────────────────┐
  │  k8s-cp  10.0.4.20   control plane, tainted: runs no app pods                   │
- │  k8s-w1/w2/w3  .21-.23   6 CPU / 32 GB each, all app pods                       │
+ │  k8s-w2/w3  .22-.23   6 CPU / 32 GB each, all app pods (w1 .21 is retired)      │
  │                                                                                 │
  │  Argo CD ─────────────► wishly · easydocs · homecloud · nextup                  │
- │  Traefik (2 replicas, one per node) ── *.k8s.ad.gavinf.com, wildcard TLS        │
+ │  Traefik (2 replicas, one per node) ── *.ui.gavinf.com via Caddy, wildcard TLS  │
  │  cert-manager ── DNS-01 via Cloudflare API ──► Let's Encrypt                    │
  │  Infisical operator ── outbound HTTPS ──► Infisical Cloud ──► k8s Secrets       │
  │  cloudflared (per public app) ── outbound only ──► Cloudflare ──► the internet  │
  │  kube-prometheus-stack ── Prometheus, Alertmanager, Grafana                     │
  └─────────────────────────────────────────────────────────────────────────────────┘
-        ▲ kubectl over Tailscale                ▲ *.k8s.ad.gavinf.com → 10.0.4.20
-        │ (cp's Tailscale IP is in the cert)    │ wildcard A record on the AD DNS server (DC01)
+        ▲ kubectl over Tailscale                ▲ *.ui.gavinf.com → Caddy (10.0.4.61), which
+        │ (cp's Tailscale IP is in the cert)    │ hands k8s names to Traefik on .22/.23/.20
 ```
 
 Design choices, and why:
@@ -49,9 +51,14 @@ Design choices, and why:
   `kubectl edit` by hand gets reverted (`selfHeal`), so git is always what's running.
 - **No inbound ports.** Public apps use a Cloudflare Tunnel: `cloudflared` pods connect *out* to
   Cloudflare, so my home router forwards nothing. Internal tools are only on the LAN and Tailscale.
+- **Internal names are `*.ui.gavinf.com`, through Caddy.** DC01's `ui.gavinf.com` zone sends every name to
+  the Caddy VM (homelab `caddy/`), which serves non-k8s UIs itself and hands every other name to Traefik. So a
+  new internal app only needs an Ingress host `<name>.ui.gavinf.com`: no DNS record. Caddy tries the workers
+  first and the control plane last, so rebooting one node doesn't take the sites down. (Until 2026-11-25 the
+  names were `*.k8s.ad.gavinf.com`, DNS straight to the control plane.)
 - **TLS via DNS-01.** Let's Encrypt can't reach a private cluster over HTTP, so cert-manager
-  proves ownership with a TXT record in Cloudflare. One wildcard cert covers every internal app.
-  Details: [docs/tls.md](docs/tls.md).
+  proves ownership with a TXT record in Cloudflare. One wildcard cert (`*.ui.gavinf.com`) covers every
+  internal app; Caddy verifies it when it connects. Details: [docs/tls.md](docs/tls.md).
 - **Secrets in Infisical Cloud, not in git or in the cluster.** If the cluster ran its own secret
   store, a rebuild would depend on an app inside the cluster being up. Details: [docs/secrets.md](docs/secrets.md).
 
@@ -85,7 +92,8 @@ see [Known gaps](#known-gaps).
    ```
    This turns swap off, installs k3s on the control plane, joins the workers with its token, and
    writes `~/.kube/config` pointing at the control plane's Tailscale IP (the old one is backed up).
-3. **DNS.** On DC01: `Add-DnsServerResourceRecordA -ZoneName ad.gavinf.com -Name "*.k8s" -IPv4Address 10.0.4.20`
+3. **DNS.** Nothing cluster-specific: DC01's `ui.gavinf.com` zone (`*` → Caddy, 10.0.4.61) and the Caddy VM come
+   from homelab `caddy/` and ad-at-home `docs/ui-zone-https-gui.md`. Caddy already hands unknown names to Traefik.
 4. **TLS.** cert-manager, the Cloudflare token secret, and the wildcard cert. Follow
    [docs/tls.md](docs/tls.md) steps 1–6 (staging first, then prod, then the redirect).
 5. **Secrets.** `kubectl apply -f infra/infisical/helmchart.yaml`, then create the operator's
@@ -147,7 +155,7 @@ What I'd want fixed before calling this production. These are listed in order.
 - **No datastore backup.** k3s keeps cluster state in SQLite on the control plane. Everything
   deployed comes back from git, but persistent volumes (`local-path`, on one node's disk) have no
   backup. Next: a nightly k3s snapshot and PV backup to object storage, plus a tested restore.
-- **One control plane, and ingress points at it.** The `*.k8s` DNS record is the control plane's
-  IP. Rebooting it takes internal sites down, though public apps on tunnels keep working. Next: a
-  floating VIP (kube-vip) for ingress.
+- **One control plane.** Ingress no longer depends on it (Caddy load-balances across Traefik on every node),
+  but the API server and Argo CD do. The internal sites now depend on the Caddy VM instead: if it's down, so
+  are they (public apps on tunnels keep working).
 - **Secrets aren't encrypted at rest** in the k3s datastore. Next: turn on `secrets-encryption`.

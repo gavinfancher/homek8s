@@ -1,5 +1,11 @@
 ## argo cd login with entra id (ad accounts)
 
+> **status (2026-11-25): not live.** The patches in `infra/argocd/patches/` aren't applied to the cluster
+> (`argocd-cm` has no `url` or `oidc.config`), so Argo CD still uses its local admin login. Argo CD moved to
+> `argocd.ui.gavinf.com` the same day, and this page now uses that name. When you set SSO up, the Entra app
+> registration's redirect URI must be exactly `https://argocd.ui.gavinf.com/auth/callback`; if a registration
+> already exists with the old `argocd.k8s.ad.gavinf.com` URI, change it there.
+
 argo cd's login goes through microsoft entra id, and who can do what comes from **ad groups** on
 DC01. log in as `gcf@ad.gavinf.com` with the ad password; being in `argocd-admins` makes you an
 argo admin. no dex, argo talks oidc to entra directly. costs nothing (entra id free).
@@ -10,7 +16,7 @@ the entra side (tenant, domain, entra connect sync of the `homelab` OU) is in th
 ### how it fits together
 
 ```
-browser ──► argocd.k8s.ad.gavinf.com ──"log in via Entra ID"──► login.microsoftonline.com
+browser ──► argocd.ui.gavinf.com ──"log in via Entra ID"──► login.microsoftonline.com
                                                                     │ user signs in with ad password
                                                                     │ (password hash synced by entra connect)
              argo-server ◄── id token: email + groups: [argocd-admins] ──┘
@@ -27,7 +33,7 @@ infisical prod:/argocd CLIENT_SECRET ──operator──► Secret argocd/argoc
 |---|---|
 | tenant id | `14c65079-c84e-46c8-9b91-428e39e09c43` |
 | app registration | `Argo CD (homek8s)`, single tenant |
-| redirect uri (web) | `https://argocd.k8s.ad.gavinf.com/auth/callback` |
+| redirect uri (web) | `https://argocd.ui.gavinf.com/auth/callback` |
 | groups claim | security groups, emitted as `sAMAccountName` |
 | ad groups | `argocd-admins` → `role:admin`, `argocd-viewers` → `role:readonly` |
 | client secret | infisical **prod** `/argocd` key `CLIENT_SECRET` |
@@ -62,7 +68,7 @@ the two configmaps came from the upstream install and already hold upstream data
 1. **Entra ID → App registrations → + New registration.**
    - name: `Argo CD (homek8s)`
    - supported account types: **Single tenant only**
-   - redirect uri: platform **Web**, `https://argocd.k8s.ad.gavinf.com/auth/callback`
+   - redirect uri: platform **Web**, `https://argocd.ui.gavinf.com/auth/callback`
    - **Register.**
 2. on the overview page, copy **Application (client) ID**. it's not a secret; it goes in
    `infra/argocd/patches/argocd-cm-oidc.yaml` in place of `REPLACE_WITH_APPLICATION_CLIENT_ID`.
@@ -111,7 +117,7 @@ kubectl -n argocd rollout status deploy/argocd-server
 
 ### part 5: test
 
-1. private window → `https://argocd.k8s.ad.gavinf.com` (lan or tailscale). there's a new
+1. private window → `https://argocd.ui.gavinf.com` (lan or tailscale). there's a new
    **Log in via Entra ID** button.
 2. sign in as `gcf@ad.gavinf.com`, ad password, mfa.
 3. back in argo: **User Info** (left menu) shows the email and **Groups: argocd-admins**.
@@ -128,7 +134,7 @@ works.
 | symptom | cause |
 |---|---|
 | no "Log in via Entra ID" button | `oidc.config` not applied or argo-server not restarted. `kubectl -n argocd get cm argocd-cm -o yaml` |
-| entra error `AADSTS50011` redirect uri mismatch | redirect uri in the app registration isn't exactly `https://argocd.k8s.ad.gavinf.com/auth/callback`, or `url` in argocd-cm is missing/http |
+| entra error `AADSTS50011` redirect uri mismatch | redirect uri in the app registration isn't exactly `https://argocd.ui.gavinf.com/auth/callback`, or `url` in argocd-cm is missing/http |
 | `invalid_client` / `AADSTS7000215` | wrong or expired client secret. new secret in entra → update infisical → operator syncs → restart argo-server |
 | argo-server log: `config referenced '$argocd-entra-oidc:CLIENT_SECRET', but key does not exist` or secret not found | Secret not synced yet, or it's missing the `app.kubernetes.io/part-of: argocd` label |
 | logged in but sees nothing, **User Info** shows no groups | groups claim not added (part 2 step 4), or the user isn't in the group / sync hasn't run |
@@ -138,7 +144,7 @@ works.
 
 ### later
 
-- **cli sso** (`argocd login argocd.k8s.ad.gavinf.com --sso`): add a **Mobile and desktop
+- **cli sso** (`argocd login argocd.ui.gavinf.com --sso`): add a **Mobile and desktop
   applications** redirect uri `http://localhost:8085/auth/callback`, turn on **Allow public client
   flows**, and add `cliClientID` to `oidc.config`.
 - same pattern for **grafana** (`auth.azuread` in grafana's config, same groups claim).

@@ -1,4 +1,31 @@
-## https for *.k8s.ad.gavinf.com with cloudflare + let's encrypt
+## https for the cluster's apps with cloudflare + let's encrypt
+
+### now (2026-11-25): `*.ui.gavinf.com`, through caddy
+
+```
+browser ── nextup.ui.gavinf.com? ──► DC01, zone ui.gavinf.com: * → 10.0.4.61 (caddy)
+   └── https ──► caddy  cert *.ui.gavinf.com (its own, homelab caddy/)
+                   └── names it doesn't serve itself ──► traefik on .22 / .23 / .20 (workers first)
+                         https, SNI = the requested name, Host kept ──► the Ingress for that host
+traefik presents *.ui.gavinf.com (cert-manager, infra/traefik/wildcard-cert.yaml), and caddy verifies it.
+```
+
+- **one wildcard, `*.ui.gavinf.com`**, issued by cert-manager exactly as below (dns-01, cloudflare token,
+  public resolvers for the self-check) and set as the default TLSStore cert. a new app only needs an Ingress
+  host `<name>.ui.gavinf.com`: no DNS record, no tls section, no caddy change.
+- **caddy also holds a `*.ui.gavinf.com` cert** (its own, from its own cloudflare token). that's the one the
+  browser sees; traefik's is what caddy verifies on the inside hop.
+- **two caddy settings that matter** (homelab `caddy/Caddyfile`): `header_up Host {http.request.host}` (with an
+  https upstream caddy would otherwise send the upstream's address as Host, and traefik answers 404) and
+  `tls_server_name {http.request.host}` (so traefik picks the ui cert and caddy can verify it).
+- check the cert: `kubectl -n kube-system get certificate wildcard-ui-gavinf-com`, or the dates:
+  `kubectl -n kube-system get secret wildcard-ui-gavinf-com-tls -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -dates`.
+- the old `*.k8s.ad.gavinf.com` names, their DC01 `*.k8s` record and their cert were retired on 2026-11-25.
+
+### how it was first set up (`*.k8s.ad.gavinf.com`, 2026-10)
+
+the rest of this page is the original walkthrough, kept as history: the same steps produce today's
+`*.ui.gavinf.com` cert with the name swapped.
 
 > **hello was retired on 2026-11-25.** It was the test app this repo used to prove out each piece; its manifests,
 > image workflow and Argo app are deleted. This walkthrough is kept as a record of how that piece was set up.
@@ -36,7 +63,7 @@ traefik TLSStore "default" ──> served for every https request on :443
 |---|---|
 | `infra/cert-manager/helmchart.yaml` | installs cert-manager v1.21.2 through k3s's helm controller, with the public resolver flags |
 | `infra/cert-manager/clusterissuers.yaml` | `letsencrypt-staging` and `letsencrypt-prod`, both solving dns-01 via cloudflare |
-| `infra/traefik/wildcard-cert.yaml` | the `*.k8s.ad.gavinf.com` Certificate + the default TLSStore pointing at it |
+| `infra/traefik/wildcard-cert.yaml` | the `*.ui.gavinf.com` Certificate + the default TLSStore pointing at it (was `*.k8s.ad.gavinf.com`) |
 | `infra/traefik/helmchartconfig.yaml` | `ports.web.http.redirections` sends http -> https (301) |
 
 ### steps
