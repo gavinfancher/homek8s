@@ -4,6 +4,23 @@ app secrets live in infisical cloud, not in git. the infisical secrets operator 
 k8s Secrets, and pods read those with `secretKeyRef` / `envFrom` like any other Secret. when a value
 changes in infisical, the operator updates the Secret and restarts the pods that use it. no commit needed.
 
+### one identity for the whole cluster (2026-11-25)
+
+Every app on homek8s keeps its secrets in **its own Infisical project** (easydocs, homecloud, wishly, nextup),
+and the operator reads all of them as **one organization-level machine identity, `k8s-cluster`**: universal
+auth, org role no access/member, added as **Viewer** to each app's project. Its login is the one bootstrap
+Secret `infisical-operator-system/infisical-k8s-cluster-identity` (`clientId`, `clientSecret`), and every
+app's `InfisicalSecret` points `credentialsRef` at it.
+
+Why one: the free plan allows 3 machine identities. For a while each app had its own project-level identity
+(and its own `infisical-<app>-identity` Secret); a fourth app (nextup) hit the limit, so they were replaced by
+this single org identity. A new app on the cluster now needs no identity work: create its project, add
+`k8s-cluster` to it as Viewer, and point `credentialsRef` at `infisical-k8s-cluster-identity`.
+
+The rest of this page is the original walkthrough with the hello test app (2026-10-20), which used the same
+idea under older names: identity `homek8s-operator`, Secret `infisical-machine-identity`, and a single shared
+project `k8s-test-7-nrf` that has since been removed (hello's sync is failing until it's moved).
+
 ### how it fits together
 
 ```
@@ -30,8 +47,9 @@ Deployment hello ── env GREETING ── nginx template ── shown on https
   secrets depend on an app running inside the cluster, which breaks a rebuild from scratch.
 - **why universal auth and not kubernetes auth:** kubernetes auth needs infisical cloud to call this
   cluster's api server, which isn't reachable from the internet. universal auth only needs outbound https.
-- **the one secret not in infisical:** `infisical-machine-identity` (the operator's own login). it's made
-  by hand, same as `cloudflare-api-token`. if the cluster is rebuilt, recreate it (step 3 below).
+- **the one secret not in infisical:** `infisical-k8s-cluster-identity` (the operator's own login; hello's
+  walkthrough below calls it `infisical-machine-identity`). it's made by hand, same as `cloudflare-api-token`.
+  if the cluster is rebuilt, recreate it (step 3 below, with that name).
 
 ### files
 
@@ -140,17 +158,17 @@ Deployment, and pods restarting after a change.
 
 | symptom | cause |
 |---|---|
-| `LoadedInfisicalToken` False / 401 | bad or rotated client id/secret. recreate `infisical-machine-identity` |
-| 403 | identity isn't a member of the project (needs viewer) |
+| `LoadedInfisicalToken` False / 401 | bad or rotated client id/secret. recreate `infisical-k8s-cluster-identity` |
+| 403 | identity isn't a member of the project (add `k8s-cluster` to it as viewer) |
 | 404 `Folder with path '/x' in environment 'prod' was not found` | folder missing, made in the wrong env (we hit this: it was in dev), or env slug isn't `prod` |
 | pods `CreateContainerConfigError` | the Secret or key doesn't exist yet. check the InfisicalSecret status |
 | value changed in infisical, pods didn't restart | Deployment missing the `auto-reload` annotation, or wait out `resyncInterval` |
 
 ### security notes
 
-- one machine identity reads the **whole** project. anyone who can create an InfisicalSecret in any
-  namespace can pull any folder. fine with one user on a home cluster. if that changes, make one identity
-  per app, limit its role to that app's folder, and give it its own credentials secret.
+- one machine identity (`k8s-cluster`) reads **every app's project**. anyone who can create an
+  InfisicalSecret in any namespace can pull any app's secrets. fine with one user on a home cluster. if that
+  changes, go back to one identity per app (needs a paid plan past 3) with its own credentials secret.
 - `GREETING` is shown on a web page only because it's a test value. never render real secrets.
 - k3s stores Secrets in the datastore unencrypted unless `secrets-encryption` is turned on.
 - the operator chart is pinned. bump `version` in `infra/infisical/helmchart.yaml` on purpose, and check
