@@ -12,6 +12,7 @@ What runs on it today:
 | [wishly](https://github.com/gavinfancher/wishly) | yearly email reminders. API, 3 replicas spread across the workers | wishly.dev (Cloudflare Tunnel) |
 | [easydocs](https://github.com/gavinfancher/easydocs) | self-hosted markdown docs with a web editor | easydocs.gavinf.com (Cloudflare Tunnel) |
 | [homecloud](https://github.com/gavinfancher/homecloud) | web page that creates VMs on my Proxmox host | homecloud.gavinf.com (Cloudflare Tunnel) |
+| [pg-backup](https://github.com/gavinfancher/homelab/tree/main/postgres/backup) | CronJob: dumps the homelab Postgres to S3 every 2h (being set up) | nothing, outbound to S3 only |
 | [nextup](https://github.com/gavinfancher/nextup) | job-application tracker with a LaTeX editor | nextup.ui.gavinf.com (LAN / Tailscale) |
 | [speedtest](https://github.com/gavinfancher/homelab/tree/main/speedtest) | browser speed test to the homelab (applied by hand, not Argo) | speed.ui.gavinf.com (LAN / Tailscale) |
 | [typetest](https://github.com/gavinfancher/typetest) | typing trainer (static web build; data stays in the browser) | typetest.ui.gavinf.com (LAN / Tailscale) |
