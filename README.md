@@ -14,6 +14,7 @@ What runs on it today:
 | [homecloud](https://github.com/gavinfancher/homecloud) | web page that creates VMs on my Proxmox host | homecloud.gavinf.com (Cloudflare Tunnel) |
 | [nextup](https://github.com/gavinfancher/nextup) | job-application tracker with a LaTeX editor | nextup.ui.gavinf.com (LAN / Tailscale) |
 | [speedtest](https://github.com/gavinfancher/homelab/tree/main/speedtest) | browser speed test to the homelab (applied by hand, not Argo) | speed.ui.gavinf.com (LAN / Tailscale) |
+| [typetest](https://github.com/gavinfancher/typetest) | typing trainer (static web build; data stays in the browser) | typetest.ui.gavinf.com (LAN / Tailscale) |
 | Argo CD, Grafana | operations | argocd. / grafana.ui.gavinf.com (LAN / Tailscale) |
 
 ## How it fits together
@@ -30,7 +31,7 @@ What runs on it today:
  │  k8s-cp  10.0.4.20   control plane, tainted: runs no app pods                   │
  │  k8s-w2/w3  .22-.23   6 CPU / 32 GB each, all app pods (w1 .21 is retired)      │
  │                                                                                 │
- │  Argo CD ─────────────► wishly · easydocs · homecloud · nextup                  │
+ │  Argo CD ─────────────► wishly · easydocs · homecloud · nextup · typetest       │
  │  Traefik (2 replicas, one per node) ── *.ui.gavinf.com via Caddy, wildcard TLS  │
  │  cert-manager ── DNS-01 via Cloudflare API ──► Let's Encrypt                    │
  │  Infisical operator ── outbound HTTPS ──► Infisical Cloud ──► k8s Secrets       │
