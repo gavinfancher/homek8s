@@ -1,6 +1,6 @@
 # homek8s
 
-The Kubernetes cluster that runs my self-hosted apps. Four Ubuntu nodes running k3s, built by
+The Kubernetes cluster that runs my self-hosted apps. Three Ubuntu nodes running k3s (k8s-w1 is retired), built by
 Ansible, deployed with GitOps through Argo CD, with real TLS from Let's Encrypt and secrets pulled
 from Infisical, so no secret values live in git. Nothing on it is reachable from the internet
 except through outbound Cloudflare Tunnels.
@@ -9,7 +9,7 @@ What runs on it today:
 
 | App | What it is | Reached at |
 |---|---|---|
-| [wishly](https://github.com/gavinfancher/wishly) | yearly email reminders. API, 3 replicas, one per worker | wishly.dev (Cloudflare Tunnel) |
+| [wishly](https://github.com/gavinfancher/wishly) | yearly email reminders. API, 3 replicas spread across the workers | wishly.dev (Cloudflare Tunnel) |
 | [easydocs](https://github.com/gavinfancher/easydocs) | self-hosted markdown docs with a web editor | easydocs.gavinf.com (Cloudflare Tunnel) |
 | [homecloud](https://github.com/gavinfancher/homecloud) | web page that creates VMs on my Proxmox host | homecloud.gavinf.com (Cloudflare Tunnel) |
 | [nextup](https://github.com/gavinfancher/nextup) | job-application tracker with a LaTeX editor | nextup.ui.gavinf.com (LAN / Tailscale) |
@@ -75,7 +75,8 @@ infra/                cluster add-ons, applied by hand (not managed by Argo yet)
   infisical/            secrets operator HelmChart
   argocd/               Argo's ingress, one Application per app in this repo, and Entra ID
                         login (oidc-secret.yaml + patches/, see docs/argocd-sso.md)
-docs/                 tls.md, secrets.md, argocd.md, manual-install.md (the by-hand version)
+  monitoring/           Grafana dashboards as ConfigMaps (dashboard-vitals.yaml: the homek8s vitals board)
+docs/                 tls.md, secrets.md, argocd.md, argocd-sso.md, manual-install.md (the by-hand version)
 ```
 
 ## Rebuild from scratch
@@ -101,7 +102,9 @@ see [Known gaps](#known-gaps).
    login secret by hand ([docs/secrets.md](docs/secrets.md), step 3).
 6. **Argo CD (manual).** Install v3.5.5 from the upstream manifest into `argocd`, then follow
    [docs/argocd.md](docs/argocd.md) and `kubectl apply -f infra/argocd/`.
-7. **Monitoring (manual).** `helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version 92.13.1 -n monitoring --create-namespace`
+7. **Monitoring (manual).** `helm install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version 92.13.1 -n monitoring --create-namespace --set 'grafana.ingress.enabled=true' --set 'grafana.ingress.hosts={grafana.ui.gavinf.com}'`
+   (Grafana's admin login comes from the Secret `monitoring/grafana-admin`, made by hand.) Then
+   `kubectl apply -f infra/monitoring/`: the sidecar loads the dashboards, e.g. https://grafana.ui.gavinf.com/d/homek8s-vitals.
 8. **Apps.** `kubectl apply -f deploy/argocd/<app>.yaml` from each app repo. Argo does the rest.
    Each app's README lists its own one-time setup (Infisical folder, tunnel token).
 
@@ -150,6 +153,9 @@ What I'd want fixed before calling this production. These are listed in order.
   a phone or inbox. In Nov 2026 a side project (`hearts`) crash-looped for 11 days, 2,400+
   restarts, before I happened to notice.
   Next: route Alertmanager to email/ntfy, starting with `KubePodCrashLooping` and `TargetDown`.
+- **Monitoring has blind spots.** node-exporter doesn't run on the control plane (so the vitals board's
+  node panels show the two workers), and Argo CD, cert-manager and Traefik aren't scraped (no cert-expiry or
+  request-rate panels). Next: a control-plane toleration for node-exporter and ServiceMonitors for those three.
 - **Not everything is in git.** Argo CD itself and kube-prometheus-stack were installed by hand, and
   `infra/` is applied with `kubectl`, not by Argo. Next: an app-of-apps root Application that owns
   `infra/`, so step 4 onwards of the rebuild becomes one `kubectl apply`.
