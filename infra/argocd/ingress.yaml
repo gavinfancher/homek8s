@@ -7,7 +7,7 @@ spec:
   ingressClassName: traefik
   rules:
     - host: argocd.ui.gavinf.com # via Caddy (homelab caddy/); Traefik presents its *.ui.gavinf.com cert
-      http: &paths
+      http:
         paths:
           - path: /
             pathType: Prefix
@@ -16,5 +16,3 @@ spec:
                 name: argocd-server
                 port:
                   number: 80
-    - host: argocd.k8s.ad.gavinf.com # old name, until it's retired
-      http: *paths

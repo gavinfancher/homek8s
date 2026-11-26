@@ -1,21 +1,9 @@
-# one wildcard cert for every app, set as traefik's default so ingresses need no tls section
-apiVersion: cert-manager.io/v1
-kind: Certificate
-metadata:
-  name: wildcard-k8s-ad-gavinf-com
-  namespace: kube-system
-spec:
-  secretName: wildcard-k8s-ad-gavinf-com-tls
-  dnsNames:
-    - "*.k8s.ad.gavinf.com"
-  issuerRef:
-    kind: ClusterIssuer
-    name: letsencrypt-prod
----
-# *.ui.gavinf.com, the names for web UIs (homelab caddy/README.md). Caddy at 10.0.4.61 is the front door: it
-# serves the non-k8s UIs itself and hands every other *.ui name to Traefik over HTTPS. Traefik presents this
-# cert for those names, so Caddy can verify it instead of skipping verification. Same issuer and token as the
-# *.k8s cert (the token covers the whole gavinf.com zone).
+# One wildcard cert for every k8s app, set as Traefik's default so Ingresses need no tls section.
+#
+# *.ui.gavinf.com is the name space for web UIs (homelab caddy/README.md). Caddy at 10.0.4.61 is the front door:
+# DC01 resolves every *.ui name to it; it serves the non-k8s UIs itself and hands every other name to Traefik
+# over HTTPS, verifying this cert. So a k8s app only needs an Ingress host <name>.ui.gavinf.com.
+# (Before 2026-11-25 apps were *.k8s.ad.gavinf.com, DNS straight to Traefik, with their own wildcard cert.)
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -36,8 +24,4 @@ metadata:
   namespace: kube-system
 spec:
   defaultCertificate:
-    secretName: wildcard-k8s-ad-gavinf-com-tls
-  # Extra certs: Traefik picks the one matching the requested name (SNI), so *.ui.gavinf.com requests get the
-  # ui cert and everything else keeps the default.
-  certificates:
-    - secretName: wildcard-ui-gavinf-com-tls
+    secretName: wildcard-ui-gavinf-com-tls
