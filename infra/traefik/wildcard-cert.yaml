@@ -12,6 +12,23 @@ spec:
     kind: ClusterIssuer
     name: letsencrypt-prod
 ---
+# *.ui.gavinf.com, the names for web UIs (homelab caddy/README.md). Caddy at 10.0.4.61 is the front door: it
+# serves the non-k8s UIs itself and hands every other *.ui name to Traefik over HTTPS. Traefik presents this
+# cert for those names, so Caddy can verify it instead of skipping verification. Same issuer and token as the
+# *.k8s cert (the token covers the whole gavinf.com zone).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wildcard-ui-gavinf-com
+  namespace: kube-system
+spec:
+  secretName: wildcard-ui-gavinf-com-tls
+  dnsNames:
+    - "*.ui.gavinf.com"
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+---
 apiVersion: traefik.io/v1alpha1
 kind: TLSStore
 metadata:
@@ -20,3 +37,7 @@ metadata:
 spec:
   defaultCertificate:
     secretName: wildcard-k8s-ad-gavinf-com-tls
+  # Extra certs: Traefik picks the one matching the requested name (SNI), so *.ui.gavinf.com requests get the
+  # ui cert and everything else keeps the default.
+  certificates:
+    - secretName: wildcard-ui-gavinf-com-tls
