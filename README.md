@@ -1,6 +1,6 @@
 # homek8s
 
-The Kubernetes cluster that runs my self-hosted apps. Three Ubuntu nodes running k3s (k8s-w1 is retired), built by
+The Kubernetes cluster that runs my self-hosted apps. Three Ubuntu nodes running k3s (a control plane and two workers), built by
 Ansible, deployed with GitOps through Argo CD, with real TLS from Let's Encrypt and secrets pulled
 from Infisical, so no secret values live in git. Nothing on it is reachable from the internet
 except through outbound Cloudflare Tunnels.
@@ -11,7 +11,7 @@ What runs on it today:
 |---|---|---|
 | [wishly](https://github.com/gavinfancher/wishly) | yearly email reminders. API, 3 replicas spread across the workers | wishly.dev (Cloudflare Tunnel) |
 | [easydocs](https://github.com/gavinfancher/easydocs) | self-hosted markdown docs with a web editor | easydocs.gavinf.com (Cloudflare Tunnel) |
-| [homecloud](https://github.com/gavinfancher/homecloud) | web page that creates VMs on my Proxmox host | homecloud.gavinf.com (Cloudflare Tunnel) |
+| [homecloud](https://github.com/gavinfancher/homecloud) | dashboard that creates and manages VMs on my Proxmox host | homecloud.ui.gavinf.com (LAN / Tailscale) |
 | [pg-backup](https://github.com/gavinfancher/homelab/tree/main/postgres/backup) | CronJob: dumps the homelab Postgres to S3 every 2h (being set up) | nothing, outbound to S3 only |
 | [nextup](https://github.com/gavinfancher/nextup) | job-application tracker with a LaTeX editor | nextup.ui.gavinf.com (LAN / Tailscale) |
 | [speedtest](https://github.com/gavinfancher/homelab/tree/main/speedtest) | browser speed test to the homelab (applied by hand, not Argo) | speed.ui.gavinf.com (LAN / Tailscale) |
@@ -30,7 +30,7 @@ What runs on it today:
                                      ▼
  ┌─────────────────────────── k3s cluster (10.0.4.0/24) ───────────────────────────┐
  │  k8s-cp  10.0.4.20   control plane, tainted: runs no app pods                   │
- │  k8s-w2/w3  .22-.23   6 CPU / 32 GB each, all app pods (w1 .21 is retired)      │
+ │  k8s-w1/w2  .21-.22   6 CPU / 32 GB each, all app pods                          │
  │                                                                                 │
  │  Argo CD ─────────────► wishly · easydocs · homecloud · nextup · typetest       │
  │  Traefik (2 replicas, one per node) ── *.ui.gavinf.com via Caddy, wildcard TLS  │
@@ -40,7 +40,7 @@ What runs on it today:
  │  kube-prometheus-stack ── Prometheus, Alertmanager, Grafana                     │
  └─────────────────────────────────────────────────────────────────────────────────┘
         ▲ kubectl over Tailscale                ▲ *.ui.gavinf.com → Caddy (10.0.4.61), which
-        │ (cp's Tailscale IP is in the cert)    │ hands k8s names to Traefik on .22/.23/.20
+        │ (cp's Tailscale IP is in the cert)    │ hands k8s names to Traefik on .21/.22/.20
 ```
 
 Design choices, and why:
@@ -122,7 +122,7 @@ app's tunnel token. All of them are in my password manager, and each is a single
 | Roll back a deploy | `git revert` the CI's tag-bump commit. Argo rolls back to the old image |
 | Add a secret to an app | add it in Infisical **prod**. The operator syncs and restarts pods within ~60s |
 | Check cert expiry | `kubectl get certificate -n kube-system`. cert-manager renews 30 days before |
-| Drain a worker | `kubectl drain k8s-w2 --ignore-daemonsets --delete-emptydir-data`. Wishly's pods spread to the other two |
+| Drain a worker | `kubectl drain k8s-w2 --ignore-daemonsets --delete-emptydir-data`. Wishly's pods move to the other worker |
 | What's out of sync | `kubectl -n argocd get applications`, or the Argo UI |
 
 ## What broke and how I fixed it

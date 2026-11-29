@@ -5,7 +5,7 @@
 ```
 browser ── nextup.ui.gavinf.com? ──► DC01, zone ui.gavinf.com: * → 10.0.4.61 (caddy)
    └── https ──► caddy  cert *.ui.gavinf.com (its own, homelab caddy/)
-                   └── names it doesn't serve itself ──► traefik on .22 / .23 / .20 (workers first)
+                   └── names it doesn't serve itself ──► traefik on .21 / .22 / .20 (workers first)
                          https, SNI = the requested name, Host kept ──► the Ingress for that host
 traefik presents *.ui.gavinf.com (cert-manager, infra/traefik/wildcard-cert.yaml), and caddy verifies it.
 ```
